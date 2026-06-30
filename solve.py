@@ -18,7 +18,7 @@ def get_state_key(game):
     return (player_pos, player_key, goals, modifiers, boosters, steps, lives)
 
 def get_heuristic(game, player_pos):
-    # Find all unlocked goals
+    # Find all locked goals
     unlocked_goals = [game.plrpelhym[i] for i, unlocked in enumerate(game.lvrnuajbl) if not unlocked]
     if not unlocked_goals:
         return 0
@@ -53,11 +53,12 @@ def get_heuristic(game, player_pos):
             
     return g_dist + mismatch_dist
 
-def solve_level_astar(game_obj):
+def solve_goal_astar(game_obj):
     start_key = get_state_key(game_obj)
     start_level_idx = game_obj._current_level_index
+    start_unlocked_count = sum(start_key[2]) # number of unlocked goals
     
-    print(f"Solving Level {start_level_idx + 1} with A*...")
+    print(f"Solving next goal with A*...")
     print(f"  Start State: {start_key}")
     
     unique_id = 0
@@ -75,7 +76,7 @@ def solve_level_astar(game_obj):
         f_score, _, curr_game, path = heapq.heappop(heap)
         nodes_visited += 1
         
-        if nodes_visited % 200 == 0:
+        if nodes_visited % 2000 == 0:
             elapsed = time.time() - start_time
             print(f"  Visited {nodes_visited} nodes... Heap size: {len(heap)}, Speed: {nodes_visited/elapsed:.1f} nodes/sec")
             
@@ -88,10 +89,13 @@ def solve_level_astar(game_obj):
             if next_game.aqygnziho < curr_game.aqygnziho or next_game._state.name == "LOST":
                 continue
                 
-            # Check if this action completes the level
-            if next_game._current_level_index > start_level_idx or next_game._state.name == "FINISHED":
+            # Check if this action completes the level or unlocks at least one more goal
+            level_completed = next_game._current_level_index > start_level_idx or next_game._state.name == "FINISHED"
+            goal_unlocked = sum(next_game.lvrnuajbl) > start_unlocked_count
+            
+            if level_completed or goal_unlocked:
                 elapsed = time.time() - start_time
-                print(f"  Level completed in {len(path)+1} steps! Visited {nodes_visited} nodes in {elapsed:.2f} seconds.")
+                print(f"  Target achieved in {len(path)+1} steps! Visited {nodes_visited} nodes in {elapsed:.2f} seconds.")
                 return path + [act]
                 
             key = get_state_key(next_game)
@@ -124,17 +128,18 @@ def main():
         current_level = obs.levels_completed
         print(f"\n--- Starting Level {current_level + 1} / {obs.win_levels} ---")
         
-        path = solve_level_astar(env._game)
-        if not path:
-            print("Failed to find path. Stopping solver.")
-            break
-            
-        print(f"Executing solution path of length {len(path)} on main environment...")
-        for step_idx, act in enumerate(path):
-            game_action = env.action_space[act - 1]
-            obs = env.step(game_action)
-            
-        print(f"Level completed. levels_completed is now: {obs.levels_completed}")
+        while obs.levels_completed == current_level and obs.state.name == "NOT_FINISHED":
+            path = solve_goal_astar(env._game)
+            if not path:
+                print("Failed to find path. Stopping solver.")
+                return
+                
+            print(f"Executing partial path of length {len(path)} on main environment...")
+            for step_idx, act in enumerate(path):
+                game_action = env.action_space[act - 1]
+                obs = env.step(game_action)
+                
+            print(f"Current levels_completed: {obs.levels_completed}")
         
     print("\n--- Final Game Status ---")
     print(f"State: {obs.state}")
